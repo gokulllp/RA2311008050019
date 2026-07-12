@@ -1,0 +1,63 @@
+version: "3.9"
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: scheduler
+      POSTGRES_PASSWORD: scheduler
+      POSTGRES_DB: scheduler
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U scheduler"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql+psycopg2://scheduler:scheduler@postgres:5432/scheduler
+      JWT_SECRET: dev-secret-change-me
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Two worker replicas to demonstrate horizontal scaling / concurrent atomic claiming.
+  # Set API_KEY (a project's api_key, returned by POST /projects) after you create a project.
+  worker-1:
+    build: ./worker
+    environment:
+      API_BASE_URL: http://api:8000
+      API_KEY: ${PROJECT_API_KEY:?set PROJECT_API_KEY after creating a project}
+      QUEUES: default
+      CONCURRENCY: 5
+    depends_on:
+      - api
+
+  worker-2:
+    build: ./worker
+    environment:
+      API_BASE_URL: http://api:8000
+      API_KEY: ${PROJECT_API_KEY:?set PROJECT_API_KEY after creating a project}
+      QUEUES: default
+      CONCURRENCY: 5
+    depends_on:
+      - api
+
+  frontend:
+    image: nginx:alpine
+    volumes:
+      - ./frontend:/usr/share/nginx/html:ro
+    ports:
+      - "3000:80"
+    depends_on:
+      - api
+
+volumes:
+  pgdata:

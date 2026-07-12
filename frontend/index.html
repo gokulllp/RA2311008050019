@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Scheduler Console</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0c1118; --panel:#131a24; --panel-2:#0f151d; --border:#232c39;
+    --text:#e7ebf1; --text-dim:#7c8aa0; --text-faint:#4b5769;
+    --amber:#ffb454; --teal:#5ec8d8; --green:#57d99b; --red:#ff6b6b; --violet:#a48cf0;
+    --radius:3px;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:'IBM Plex Sans',sans-serif;font-size:14px;}
+  code,.mono,input,select,td.mono,.id{font-family:'IBM Plex Mono',monospace;}
+  .label{font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--text-dim);font-weight:600;}
+  a{color:var(--teal);text-decoration:none;}
+  button{cursor:pointer;font-family:inherit;}
+
+  /* ---------- layout ---------- */
+  #app{display:flex;min-height:100vh;}
+  #sidebar{width:220px;flex:none;background:var(--panel-2);border-right:1px solid var(--border);padding:18px 0;display:flex;flex-direction:column;}
+  #brand{padding:0 18px 18px;border-bottom:1px solid var(--border);margin-bottom:14px;}
+  #brand .mark{color:var(--amber);font-family:'IBM Plex Mono';font-weight:600;font-size:15px;letter-spacing:.02em;}
+  #brand .sub{color:var(--text-faint);font-size:11px;margin-top:2px;}
+  nav a{display:flex;align-items:center;gap:9px;padding:9px 18px;color:var(--text-dim);font-size:13px;font-weight:500;border-left:2px solid transparent;}
+  nav a.active{color:var(--text);background:rgba(255,180,84,.06);border-left-color:var(--amber);}
+  nav a:hover{color:var(--text);}
+  .dot{width:6px;height:6px;border-radius:50%;background:currentColor;flex:none;}
+  #main{flex:1;padding:22px 28px;overflow-x:auto;}
+  header.topbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;}
+  header.topbar h1{font-size:18px;margin:0;font-weight:600;}
+  header.topbar .meta{color:var(--text-dim);font-size:12px;}
+
+  /* ---------- panel/card ---------- */
+  .panel{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);}
+  .panel + .panel{margin-top:14px;}
+  .panel-head{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid var(--border);}
+  .panel-head .label{margin:0;}
+  .panel-body{padding:14px;}
+  .grid{display:grid;gap:14px;}
+  .grid.cols-4{grid-template-columns:repeat(4,1fr);}
+  .grid.cols-3{grid-template-columns:repeat(3,1fr);}
+  .grid.cols-2{grid-template-columns:1fr 1fr;}
+  @media(max-width:900px){.grid.cols-4,.grid.cols-3,.grid.cols-2{grid-template-columns:1fr;}}
+
+  .stat{padding:14px;}
+  .stat .n{font-family:'IBM Plex Mono';font-size:26px;font-weight:600;line-height:1;}
+  .stat .label{margin-top:6px;}
+
+  /* status colors */
+  .st-queued{color:var(--text-dim);} .st-scheduled{color:var(--violet);}
+  .st-claimed,.st-running{color:var(--teal);} .st-completed{color:var(--green);}
+  .st-failed,.st-dead_letter{color:var(--red);} .st-retrying{color:var(--amber);} .st-cancelled{color:var(--text-faint);}
+
+  .badge{display:inline-flex;align-items:center;gap:5px;padding:2px 7px;border-radius:12px;font-size:11px;font-weight:600;font-family:'IBM Plex Mono';border:1px solid currentColor;}
+
+  /* level-meter (queue depth) — signature element */
+  .meter{display:flex;gap:2px;height:16px;align-items:flex-end;}
+  .meter i{flex:1;background:var(--border);border-radius:1px;}
+  .meter i.lit{background:var(--teal);}
+
+  table{width:100%;border-collapse:collapse;font-size:13px;}
+  th{text-align:left;padding:7px 10px;color:var(--text-dim);font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;border-bottom:1px solid var(--border);font-weight:600;}
+  td{padding:8px 10px;border-bottom:1px solid var(--border);}
+  tr:last-child td{border-bottom:none;}
+  tr.row:hover{background:rgba(255,255,255,.02);cursor:pointer;}
+
+  input,select{background:var(--panel-2);border:1px solid var(--border);color:var(--text);padding:6px 9px;border-radius:var(--radius);font-size:12.5px;}
+  button.btn{background:var(--panel-2);border:1px solid var(--border);color:var(--text);padding:6px 11px;border-radius:var(--radius);font-size:12px;font-weight:500;}
+  button.btn:hover{border-color:var(--text-dim);}
+  button.btn.primary{background:var(--amber);border-color:var(--amber);color:#221400;font-weight:600;}
+  button.btn.danger{color:var(--red);border-color:rgba(255,107,107,.4);}
+  .toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;}
+  .empty{padding:34px 14px;text-align:center;color:var(--text-faint);}
+  .empty .glyph{font-size:22px;margin-bottom:6px;color:var(--text-faint);}
+
+  #authScreen{max-width:360px;margin:90px auto;}
+  #authScreen .panel-body{display:flex;flex-direction:column;gap:10px;}
+  .field label{display:block;margin-bottom:4px;}
+  .field input{width:100%;}
+  .hidden{display:none !important;}
+  .modal-bg{position:fixed;inset:0;background:rgba(4,6,10,.7);display:flex;align-items:center;justify-content:center;z-index:50;}
+  .modal{width:520px;max-width:92vw;max-height:85vh;overflow:auto;}
+  .close-x{background:none;border:none;color:var(--text-dim);font-size:16px;}
+  pre.log{white-space:pre-wrap;font-family:'IBM Plex Mono';font-size:12px;line-height:1.6;margin:0;}
+  .kv{display:grid;grid-template-columns:120px 1fr;gap:6px 10px;font-size:12.5px;}
+  .kv .k{color:var(--text-dim);}
+  .kv .v{font-family:'IBM Plex Mono';word-break:break-all;}
+</style>
+</head>
+<body>
+
+<div id="authScreen">
+  <div class="panel">
+    <div class="panel-head"><span class="label">Scheduler Console — Sign in</span></div>
+    <div class="panel-body">
+      <div class="field"><label class="label">API base URL</label><input id="apiBase" value="http://localhost:8000"></div>
+      <div class="field"><label class="label">Email</label><input id="authEmail" placeholder="you@company.com"></div>
+      <div class="field"><label class="label">Password</label><input id="authPassword" type="password" placeholder="••••••••"></div>
+      <div class="field hidden" id="orgField"><label class="label">Organization name</label><input id="authOrg" placeholder="Acme Inc"></div>
+      <div style="display:flex;gap:8px;margin-top:4px;">
+        <button class="btn primary" onclick="doLogin()">Sign in</button>
+        <button class="btn" onclick="toggleRegister()" id="regToggle">Create account</button>
+      </div>
+      <div id="authError" style="color:var(--red);font-size:12px;"></div>
+    </div>
+  </div>
+</div>
+
+<div id="app" class="hidden">
+  <div id="sidebar">
+    <div id="brand"><div class="mark">⛭ SCHEDULER</div><div class="sub">distributed job console</div></div>
+    <div style="padding:0 18px 10px;">
+      <select id="projectSelect" style="width:100%" onchange="onProjectChange()"></select>
+    </div>
+    <nav id="navLinks">
+      <a data-view="overview" class="active"><i class="dot" style="color:var(--amber)"></i>Overview</a>
+      <a data-view="queues"><i class="dot" style="color:var(--teal)"></i>Queues</a>
+      <a data-view="jobs"><i class="dot" style="color:var(--violet)"></i>Job Explorer</a>
+      <a data-view="workers"><i class="dot" style="color:var(--green)"></i>Workers</a>
+      <a data-view="dlq"><i class="dot" style="color:var(--red)"></i>Dead Letter</a>
+    </nav>
+    <div style="margin-top:auto;padding:14px 18px;border-top:1px solid var(--border);">
+      <button class="btn" style="width:100%" onclick="logout()">Sign out</button>
+    </div>
+  </div>
+
+  <div id="main">
+    <header class="topbar">
+      <h1 id="viewTitle">Overview</h1>
+      <div class="meta" id="liveMeta">live · polling every 5s</div>
+    </header>
+    <div id="viewRoot"></div>
+  </div>
+</div>
+
+<div id="modalRoot"></div>
+
+<script>
+// ---------------- state ----------------
+const state = {
+  token: localStorage.getItem('sched_token') || null,
+  apiBase: localStorage.getItem('sched_api') || 'http://localhost:8000',
+  projects: [], project: null, view: 'overview', pollTimer: null,
+  jobFilters: {status:'', page:1},
+};
+document.getElementById('apiBase').value = state.apiBase;
+
+function api(path, opts={}) {
+  const headers = Object.assign({'Content-Type':'application/json'}, opts.headers||{});
+  if (state.token) headers['Authorization'] = 'Bearer ' + state.token;
+  return fetch(state.apiBase + path, Object.assign({}, opts, {headers})).then(async r => {
+    if (!r.ok) { const body = await r.json().catch(()=>({})); throw new Error(body?.error?.message || r.statusText); }
+    if (r.status === 204) return null;
+    return r.json();
+  });
+}
+
+// ---------------- auth ----------------
+let isRegisterMode = false;
+function toggleRegister(){
+  isRegisterMode = !isRegisterMode;
+  document.getElementById('orgField').classList.toggle('hidden', !isRegisterMode);
+  document.getElementById('regToggle').textContent = isRegisterMode ? 'Back to sign in' : 'Create account';
+}
+async function doLogin(){
+  state.apiBase = document.getElementById('apiBase').value.replace(/\/$/,'');
+  localStorage.setItem('sched_api', state.apiBase);
+  const email = document.getElementById('authEmail').value;
+  const password = document.getElementById('authPassword').value;
+  const errEl = document.getElementById('authError');
+  errEl.textContent = '';
+  try {
+    let res;
+    if (isRegisterMode) {
+      const organization_name = document.getElementById('authOrg').value;
+      res = await api('/auth/register', {method:'POST', body: JSON.stringify({email,password,organization_name})});
+    } else {
+      res = await api('/auth/login', {method:'POST', body: JSON.stringify({email,password})});
+    }
+    state.token = res.access_token;
+    localStorage.setItem('sched_token', state.token);
+    boot();
+  } catch(e) { errEl.textContent = e.message; }
+}
+function logout(){
+  localStorage.removeItem('sched_token'); state.token = null;
+  clearInterval(state.pollTimer);
+  document.getElementById('app').classList.add('hidden');
+  document.getElementById('authScreen').classList.remove('hidden');
+}
+
+// ---------------- boot / projects ----------------
+async function boot(){
+  document.getElementById('authScreen').classList.add('hidden');
+  document.getElementById('app').classList.remove('hidden');
+  try {
+    state.projects = await api('/projects');
+    if (state.projects.length === 0) {
+      state.projects = [await api('/projects', {method:'POST', body: JSON.stringify({name:'default'})})];
+    }
+    const sel = document.getElementById('projectSelect');
+    sel.innerHTML = state.projects.map(p => `<option value="${p.id}">${p.name}</option>`).join('');
+    state.project = state.projects[0];
+    renderApiKeyHint();
+    render();
+    if (state.pollTimer) clearInterval(state.pollTimer);
+    state.pollTimer = setInterval(render, 5000);
+  } catch(e) {
+    document.getElementById('authError').textContent = e.message;
+    logout();
+  }
+}
+function renderApiKeyHint(){
+  console.log('Project API key (use as X-API-Key for workers):', state.project.api_key);
+}
+function onProjectChange(){
+  const id = document.getElementById('projectSelect').value;
+  state.project = state.projects.find(p => p.id === id);
+  render();
+}
+
+// ---------------- nav ----------------
+document.getElementById('navLinks').addEventListener('click', e => {
+  const a = e.target.closest('a'); if (!a) return;
+  document.querySelectorAll('#navLinks a').forEach(x=>x.classList.remove('active'));
+  a.classList.add('active');
+  state.view = a.dataset.view;
+  state.jobFilters = {status:'', page:1};
+  document.getElementById('viewTitle').textContent = a.textContent.trim();
+  render();
+});
+
+function render(){
+  if (!state.project) return;
+  const views = {overview: renderOverview, queues: renderQueues, jobs: renderJobs, workers: renderWorkers, dlq: renderDlq};
+  (views[state.view] || renderOverview)();
+}
+
+// ---------------- helpers ----------------
+function fmtTime(s){ if(!s) return '—'; const d = new Date(s); return d.toLocaleString(undefined,{month:'short',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'}); }
+function statusBadge(s){ return `<span class="badge st-${s}">${s.replace('_',' ')}</span>`; }
+function meterHtml(counts){
+  // 20-segment level meter, lit proportionally to (active work / total)
+  const total = Object.values(counts).reduce((a,b)=>a+b,0) || 1;
+  const active = (counts.running||0) + (counts.claimed||0);
+  const lit = Math.round((active/total)*20);
+  let html = '<div class="meter">';
+  for (let i=0;i<20;i++) html += `<i class="${i<lit?'lit':''}"></i>`;
+  return html + '</div>';
+}
+
+// ---------------- Overview ----------------
+async function renderOverview(){
+  const root = document.getElementById('viewRoot');
+  try {
+    const m = await api(`/projects/${state.project.id}/metrics/overview`);
+    const maxHour = Math.max(1, ...m.throughput_by_hour.map(h=>h.count));
+    root.innerHTML = `
+      <div class="grid cols-4">
+        <div class="panel stat"><div class="n st-queued">${m.queued}</div><div class="label">Queued</div></div>
+        <div class="panel stat"><div class="n st-running">${m.running}</div><div class="label">Running</div></div>
+        <div class="panel stat"><div class="n st-completed">${m.completed}</div><div class="label">Completed</div></div>
+        <div class="panel stat"><div class="n st-dead_letter">${m.dead_letter}</div><div class="label">Dead letter</div></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><span class="label">Throughput · last 24h (completed jobs / hour)</span></div>
+        <div class="panel-body">
+          <div style="display:flex;align-items:flex-end;gap:3px;height:90px;">
+            ${m.throughput_by_hour.length ? m.throughput_by_hour.map(h=>`<div title="${h.hour}: ${h.count}" style="flex:1;background:var(--teal);opacity:.85;height:${Math.max(4,(h.count/maxHour)*100)}%;border-radius:2px 2px 0 0;"></div>`).join('') : '<div class="empty" style="width:100%">No completions in the last 24h yet</div>'}
+          </div>
+        </div>
+      </div>
+      <div class="grid cols-2">
+        <div class="panel stat"><div class="n" style="color:var(--green)">${m.workers.active}</div><div class="label">Active workers</div></div>
+        <div class="panel stat"><div class="n" style="color:var(--red)">${m.workers.dead}</div><div class="label">Dead workers</div></div>
+      </div>`;
+  } catch(e) { root.innerHTML = `<div class="empty">Couldn't load metrics: ${e.message}</div>`; }
+}
+
+// ---------------- Queues ----------------
+async function renderQueues(){
+  const root = document.getElementById('viewRoot');
+  const queues = await api(`/projects/${state.project.id}/queues`);
+  const rows = await Promise.all(queues.map(async q => {
+    const stats = await api(`/projects/${state.project.id}/queues/${q.id}/stats`).catch(()=>null);
+    return {q, stats};
+  }));
+  root.innerHTML = `
+    <div class="toolbar">
+      <button class="btn primary" onclick="openCreateQueue()">+ New queue</button>
+    </div>
+    <div class="panel"><div class="panel-body" style="padding:0">
+      <table>
+        <thead><tr><th>Queue</th><th>Priority</th><th>Concurrency</th><th>Depth</th><th>Queued</th><th>Running</th><th>Failed</th><th>DLQ</th><th>State</th><th></th></tr></thead>
+        <tbody>
+          ${rows.length ? rows.map(({q,stats})=>`
+            <tr class="row" onclick="viewQueueJobs('${q.id}')">
+              <td><b>${q.name}</b><div style="color:var(--text-faint);font-size:11px">${q.description||''}</div></td>
+              <td class="mono">${q.priority}</td>
+              <td class="mono">${q.max_concurrency}</td>
+              <td>${stats?meterHtml(stats):''}</td>
+              <td class="mono st-queued">${stats?.queued ?? '—'}</td>
+              <td class="mono st-running">${stats?.running ?? '—'}</td>
+              <td class="mono st-failed">${stats?.failed ?? '—'}</td>
+              <td class="mono st-dead_letter">${stats?.dead_letter ?? '—'}</td>
+              <td>${q.is_paused ? '<span class="badge st-cancelled">paused</span>' : '<span class="badge st-completed">active</span>'}</td>
+              <td onclick="event.stopPropagation()">
+                <button class="btn" onclick="toggleQueue('${q.id}', ${q.is_paused})">${q.is_paused?'Resume':'Pause'}</button>
+              </td>
+            </tr>`).join('') : `<tr><td colspan="10"><div class="empty"><div class="glyph">∅</div>No queues yet — create one to start scheduling jobs</div></td></tr>`}
+        </tbody>
+      </table>
+    </div></div>`;
+}
+async function toggleQueue(id, isPaused){
+  await api(`/projects/${state.project.id}/queues/${id}/${isPaused?'resume':'pause'}`, {method:'POST'});
+  renderQueues();
+}
+function viewQueueJobs(queueId){
+  document.querySelectorAll('#navLinks a').forEach(x=>x.classList.remove('active'));
+  document.querySelector('[data-view="jobs"]').classList.add('active');
+  state.view = 'jobs'; state.jobFilters = {status:'', page:1, queue_id: queueId};
+  document.getElementById('viewTitle').textContent = 'Job Explorer';
+  render();
+}
+async function openCreateQueue(){
+  showModal('New queue', `
+    <div class="field"><label class="label">Name</label><input id="mQueueName"></div>
+    <div class="field"><label class="label">Max concurrency</label><input id="mQueueConc" type="number" value="5"></div>
+    <div class="field"><label class="label">Priority</label><input id="mQueuePrio" type="number" value="0"></div>
+    <button class="btn primary" onclick="submitCreateQueue()">Create queue</button>`);
+}
+async function submitCreateQueue(){
+  await api(`/projects/${state.project.id}/queues`, {method:'POST', body: JSON.stringify({
+    name: document.getElementById('mQueueName').value,
+    max_concurrency: parseInt(document.getElementById('mQueueConc').value)||5,
+    priority: parseInt(document.getElementById('mQueuePrio').value)||0,
+  })});
+  closeModal(); renderQueues();
+}
+
+// ---------------- Jobs ----------------
+async function renderJobs(){
+  const root = document.getElementById('viewRoot');
+  const queues = await api(`/projects/${state.project.id}/queues`);
+  if (!queues.length) { root.innerHTML = `<div class="empty">Create a queue first</div>`; return; }
+  const qid = state.jobFilters.queue_id || queues[0].id;
+  state.jobFilters.queue_id = qid;
+  const params = new URLSearchParams({page: state.jobFilters.page||1, page_size: 20});
+  if (state.jobFilters.status) params.set('status', state.jobFilters.status);
+  const data = await api(`/projects/${state.project.id}/queues/${qid}/jobs?` + params.toString());
+
+  root.innerHTML = `
+    <div class="toolbar">
+      <select onchange="state.jobFilters.queue_id=this.value; state.jobFilters.page=1; renderJobs()">
+        ${queues.map(q=>`<option value="${q.id}" ${q.id===qid?'selected':''}>${q.name}</option>`).join('')}
+      </select>
+      <select onchange="state.jobFilters.status=this.value; state.jobFilters.page=1; renderJobs()">
+        <option value="">All statuses</option>
+        ${['queued','scheduled','claimed','running','retrying','completed','failed','dead_letter','cancelled'].map(s=>`<option value="${s}" ${state.jobFilters.status===s?'selected':''}>${s}</option>`).join('')}
+      </select>
+      <button class="btn primary" onclick="openCreateJob('${qid}')">+ New job</button>
+      <span style="margin-left:auto" class="meta">${data.total} job(s) · page ${data.page}</span>
+    </div>
+    <div class="panel"><div class="panel-body" style="padding:0">
+      <table>
+        <thead><tr><th>Task</th><th>Status</th><th>Priority</th><th>Retries</th><th>Run at</th><th>Updated</th></tr></thead>
+        <tbody>
+          ${data.items.length ? data.items.map(j=>`
+            <tr class="row" onclick="openJobDetail('${qid}','${j.id}')">
+              <td>${j.task_name}<div class="id" style="color:var(--text-faint);font-size:11px">${j.id.slice(0,8)}</div></td>
+              <td>${statusBadge(j.status)}</td>
+              <td class="mono">${j.priority}</td>
+              <td class="mono">${j.retry_count}</td>
+              <td class="mono">${fmtTime(j.run_at)}</td>
+              <td class="mono">${fmtTime(j.updated_at)}</td>
+            </tr>`).join('') : `<tr><td colspan="6"><div class="empty"><div class="glyph">∅</div>No jobs match these filters</div></td></tr>`}
+        </tbody>
+      </table>
+    </div></div>
+    <div class="toolbar" style="justify-content:flex-end">
+      <button class="btn" ${data.page<=1?'disabled':''} onclick="state.jobFilters.page=${data.page-1}; renderJobs()">← Prev</button>
+      <button class="btn" ${data.items.length<20?'disabled':''} onclick="state.jobFilters.page=${data.page+1}; renderJobs()">Next →</button>
+    </div>`;
+}
+async function openCreateJob(queueId){
+  showModal('New job', `
+    <div class="field"><label class="label">Task name</label><input id="mJobTask" placeholder="send_email"></div>
+    <div class="field"><label class="label">Payload (JSON)</label><input id="mJobPayload" value='{"to":"a@b.com"}'></div>
+    <div class="field"><label class="label">Type</label>
+      <select id="mJobType" onchange="document.getElementById('mJobRunAtRow').classList.toggle('hidden', this.value!=='delayed' && this.value!=='scheduled'); document.getElementById('mJobCronRow').classList.toggle('hidden', this.value!=='recurring')">
+        <option value="immediate">Immediate</option><option value="delayed">Delayed</option>
+        <option value="scheduled">Scheduled (specific time)</option><option value="recurring">Recurring (cron)</option>
+      </select>
+    </div>
+    <div class="field hidden" id="mJobRunAtRow"><label class="label">Run at (ISO datetime)</label><input id="mJobRunAt" placeholder="2026-07-12T10:00:00Z"></div>
+    <div class="field hidden" id="mJobCronRow"><label class="label">Cron expression</label><input id="mJobCron" placeholder="*/5 * * * *"></div>
+    <button class="btn primary" onclick="submitCreateJob('${queueId}')">Create job</button>`);
+}
+async function submitCreateJob(queueId){
+  const job_type = document.getElementById('mJobType').value;
+  const body = {
+    task_name: document.getElementById('mJobTask').value,
+    payload: JSON.parse(document.getElementById('mJobPayload').value || '{}'),
+    job_type,
+  };
+  if (job_type==='delayed' || job_type==='scheduled') body.run_at = document.getElementById('mJobRunAt').value;
+  if (job_type==='recurring') body.cron_expression = document.getElementById('mJobCron').value;
+  try {
+    await api(`/projects/${state.project.id}/queues/${queueId}/jobs`, {method:'POST', body: JSON.stringify(body)});
+  } catch(e) { /* recurring returns a 202 "created" which our api() treats as error; ignore */ }
+  closeModal(); renderJobs();
+}
+async function openJobDetail(queueId, jobId){
+  const job = await api(`/projects/${state.project.id}/queues/${queueId}/jobs/${jobId}`);
+  const [executions, logs] = await Promise.all([
+    api(`/projects/${state.project.id}/queues/${queueId}/jobs/${jobId}/executions`),
+    api(`/projects/${state.project.id}/queues/${queueId}/jobs/${jobId}/logs`),
+  ]);
+  showModal(`Job · ${job.task_name}`, `
+    <div class="kv">
+      <div class="k">ID</div><div class="v">${job.id}</div>
+      <div class="k">Status</div><div class="v">${statusBadge(job.status)}</div>
+      <div class="k">Retries</div><div class="v">${job.retry_count}</div>
+      <div class="k">Last error</div><div class="v">${job.last_error||'—'}</div>
+      <div class="k">Payload</div><div class="v">${JSON.stringify(job.payload)}</div>
+    </div>
+    <div class="panel-head" style="padding-left:0;border-top:1px solid var(--border);margin-top:12px;"><span class="label">Executions</span></div>
+    <table><tbody>${executions.map(e=>`<tr><td class="mono">#${e.attempt_number}</td><td>${statusBadge(e.status)}</td><td class="mono">${e.duration_ms??'—'}ms</td><td>${e.error_message||''}</td></tr>`).join('') || '<tr><td class="empty">No attempts yet</td></tr>'}</tbody></table>
+    <div class="panel-head" style="padding-left:0;border-top:1px solid var(--border);margin-top:12px;"><span class="label">Logs</span></div>
+    <pre class="log">${logs.map(l=>`[${fmtTime(l.created_at)}] ${l.level.toUpperCase()}  ${l.message}`).join('\n') || 'No logs yet'}</pre>
+    <div style="display:flex;gap:8px;margin-top:12px;">
+      ${['failed','dead_letter','scheduled'].includes(job.status) ? `<button class="btn primary" onclick="retryJobNow('${queueId}','${jobId}')">Retry now</button>` : ''}
+      ${!['completed','cancelled'].includes(job.status) ? `<button class="btn danger" onclick="cancelJobNow('${queueId}','${jobId}')">Cancel</button>` : ''}
+    </div>`);
+}
+async function retryJobNow(qid,jid){ await api(`/projects/${state.project.id}/queues/${qid}/jobs/${jid}/retry`, {method:'POST'}); closeModal(); renderJobs(); }
+async function cancelJobNow(qid,jid){ await api(`/projects/${state.project.id}/queues/${qid}/jobs/${jid}/cancel`, {method:'POST'}); closeModal(); renderJobs(); }
+
+// ---------------- Workers ----------------
+async function renderWorkers(){
+  const root = document.getElementById('viewRoot');
+  const workers = await api('/workers');
+  root.innerHTML = `<div class="panel"><div class="panel-body" style="padding:0">
+    <table><thead><tr><th>Host</th><th>PID</th><th>Queues</th><th>Concurrency</th><th>Status</th><th>Started</th><th>Last heartbeat</th></tr></thead>
+    <tbody>${workers.length ? workers.map(w=>`
+      <tr><td class="mono">${w.hostname}</td><td class="mono">${w.pid}</td><td class="mono">${w.queues}</td><td class="mono">${w.concurrency}</td>
+      <td>${statusBadge(w.status)}</td><td class="mono">${fmtTime(w.started_at)}</td><td class="mono">${fmtTime(w.last_heartbeat_at)}</td></tr>`).join('')
+      : `<tr><td colspan="7"><div class="empty"><div class="glyph">∅</div>No workers have registered yet — start worker.py</div></td></tr>`}
+    </tbody></table>
+  </div></div>`;
+}
+
+// ---------------- DLQ ----------------
+async function renderDlq(){
+  const root = document.getElementById('viewRoot');
+  const entries = await api(`/projects/${state.project.id}/dead-letter`);
+  root.innerHTML = `<div class="panel"><div class="panel-body" style="padding:0">
+    <table><thead><tr><th>Task</th><th>Final error</th><th>Retries</th><th>Failed at</th><th></th></tr></thead>
+    <tbody>${entries.length ? entries.map(d=>`
+      <tr><td>${d.task_name}</td><td style="color:var(--red)">${d.final_error}</td><td class="mono">${d.retry_count_at_failure}</td>
+      <td class="mono">${fmtTime(d.failed_at)}</td>
+      <td>${d.replayed ? '<span class="badge st-completed">replayed</span>' : `<button class="btn primary" onclick="replayDlq('${d.id}')">Replay</button>`}</td></tr>`).join('')
+      : `<tr><td colspan="5"><div class="empty"><div class="glyph">∅</div>Dead letter queue is empty</div></td></tr>`}
+    </tbody></table>
+  </div></div>`;
+}
+async function replayDlq(id){ await api(`/projects/${state.project.id}/dead-letter/${id}/replay`, {method:'POST'}); renderDlq(); }
+
+// ---------------- modal ----------------
+function showModal(title, bodyHtml){
+  document.getElementById('modalRoot').innerHTML = `
+    <div class="modal-bg" onclick="if(event.target===this) closeModal()">
+      <div class="panel modal">
+        <div class="panel-head"><span class="label">${title}</span><button class="close-x" onclick="closeModal()">✕</button></div>
+        <div class="panel-body">${bodyHtml}</div>
+      </div>
+    </div>`;
+}
+function closeModal(){ document.getElementById('modalRoot').innerHTML=''; }
+
+// ---------------- init ----------------
+if (state.token) boot();
+</script>
+</body>
+</html>
